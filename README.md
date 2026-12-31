@@ -8,9 +8,10 @@ Confederation against the Aera, with the Rlaan meddling.
 
 ## Building and running it on its own
 
-RetroVega is kept in the dosbox3d repository (DOSBox with the multiplayer layer for the old space games), which is
-the source of truth; `scripts/retrovega-export.py` there copies this folder and its history into a repository of its
-own. Either way it builds and runs from this folder alone. What it needs from outside:
+This repository (github.com/fireflyk64/retrovega) is RetroVega's home: changes are made here. dosbox3d (DOSBox with
+the multiplayer layer for the old space games) and the PlayStation port (wc-ps1) each take it in as a git submodule,
+pinned to a commit; its history up to 2026-12-13 was written inside dosbox3d, and each of those commits names the one
+it came from ("RetroVega-Source"). It builds and runs from this folder alone. What it needs from outside:
 
 - **The DOS game** (`./build.sh`, RV.EXE and its data in build/dos): Open Watcom 2 (`WATCOM=`, default
   ~/opt/watcom), python3 and [uv](https://github.com/astral-sh/uv) (the art tools' venv is made from

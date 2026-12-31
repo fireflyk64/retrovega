@@ -527,7 +527,7 @@ The scan for this guide, most needed first:
 
 **On this machine** (the sandbox), everything is installed:
 
-1. `cd ~/dev/dosbox3d/retrovega`, then `./build.sh`. It writes everything to `build/dos/`:
+1. `cd` into this repository (inside dosbox3d: its `retrovega/` folder), then `./build.sh`. It writes everything to `build/dos/`:
    - `RV.EXE`, the game, and `RVT.EXE`, the test build with the demos and self-tests;
    - the data: `RV.DAT`, `RVGAME.DAT`, `BALLS.DAT`, `ROCKS.DAT`, `SKY.DAT`, `SHAPES.DAT`, `RVOPL.BNK`, the songs, and the ships' views and sets.
 
@@ -541,7 +541,7 @@ The scan for this guide, most needed first:
 
 **On a fresh Ubuntu machine** (24.04 or later, x86-64):
 
-1. `git clone git@github.com:fireflyk64/dosbox3d.git`, then `cd dosbox3d` and `git checkout retrovega`.
+1. `git clone --recurse-submodules git@github.com:fireflyk64/dosbox3d.git`, then `cd dosbox3d` and `git checkout retrovega` (`git submodule update --init` after a checkout: RetroVega is the submodule `retrovega/`).
 2. Install the packages: `sudo apt install build-essential nasm python3 python3-numpy python3-pil python3-scipy python3-venv dosbox libegl1 libgl1-mesa-dri`. The two GL packages are Mesa, which `moderngl` renders the rocks with, headless.
 3. Install Open Watcom 2:
    - download `ow-snapshot.tar.xz` from the "Current-build" release of https://github.com/open-watcom/open-watcom-v2/releases (this one is the 2026-10-01 snapshot);

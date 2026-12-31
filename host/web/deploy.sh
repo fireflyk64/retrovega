@@ -48,7 +48,7 @@ git add -A rv
 if git diff --cached --quiet; then
     echo "the live pages are already this build"
 else
-    git commit -q -m "rv: $1 (from dosbox3d retrovega $H)"
+    git commit -q -m "rv: $1 (from retrovega $H)"
     retry git push -q origin main
     echo "pages: $(git log --oneline -1)"
 fi
