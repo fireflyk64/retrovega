@@ -964,6 +964,27 @@ by XMS moves that cost the emulated CPU a few instructions. On a real
 486 those moves would be the bottleneck (some 250 KB a frame through the
 bus); in DOSBox the sprites are.
 
+**What the instruments cost, and why they do not take turns** (2026-12-31).
+The PlayStation port redraws one of the radar and the two VDUs a picture,
+because all three in one cost it 15-35 ms. Here the test build's `cockpit:
+cycles a frame` line at a flight's end (`rv_tsc`; `EXE=RVT.EXE CYCLES=50000
+tests/run.sh SCRIPT /ship N /fly 0`) says what each part of the cockpit
+costs. In an empty flight at the page's 50,000 cycles a ms, with no damage,
+the Schroedinger's picture is 7.3 ms a frame (the Gawain's 5.9, the
+Lancelot's 7.5): the radar 0.17 ms, the left VDU 1.4, the right 0.37, so
+the three together under 2 ms, 6% of a 33 ms frame, and 2.3 ms with a comm's
+face on one. The rest is the panel's sprites (2.0 ms), the world (0.6), the
+throttle and the stick (0.7). And they could not take turns as they are
+drawn: a band is whole rows, drawn back to front, and the radar and the
+VDUs share their rows in six cockpits of eight (the Lancelot's: rows 235-322
+and 235-324), while the Schroedinger's VDUs lie in the opening's rows, which
+every frame redraws; marking one of them redraws the others on its rows.
+What can be had by marking alone is the rows under the opening every other
+frame, all their instruments with them (15 a second: the comm's grain and
+static too): tried, it took 1.6 ms off the Schroedinger's frame on average
+(7.30 to 5.72), 0.7 off the Gawain's, 1.6 off the Lancelot's, and nothing
+off the dearest frame. Not done.
+
 ### The panel: every control does something
 
 The user's ruling (2026-10-22): every dial, display and light of each
