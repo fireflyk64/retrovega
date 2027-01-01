@@ -369,7 +369,7 @@ void camp_load_tables(const RvMission __far *m)
         for (k = 0; k < s->count && n < 64; k++, n++) {
             uint8_t *rec = ships + missionShipTable_SIZE * n;
             uint16_t type = s->type == RV_SHIP_PLAYER || s->type == RV_SHIP_WINGMAN ? g_camp.player_ship : s->type;
-            uint16_t *at = (uint16_t *)(navs + navPointTable_SIZE * (s->nav & 15) + 0x39);
+            rv_u16_any *at = (rv_u16_any *)(navs + navPointTable_SIZE * (s->nav & 15) + 0x39);
             uint16_t j;
             *(uint16_t *)(rec + 0) = type;
             *(uint16_t *)(rec + 2) = s->side;
@@ -397,7 +397,7 @@ void camp_load_tables(const RvMission __far *m)
                 at[j] = n;
             if (s->also && s->also < 16) {  /* (also=N: listed at a second point too, whichever brings it first: the
                                                old game's way, tests/wc1/waves.py; logic.c enterNavPoint) */
-                at = (uint16_t *)(navs + navPointTable_SIZE * s->also + 0x39);
+                at = (rv_u16_any *)(navs + navPointTable_SIZE * s->also + 0x39);
                 for (j = 0; j < 10 && at[j] != 0xFFFF; j++)
                     ;
                 if (j < 10)

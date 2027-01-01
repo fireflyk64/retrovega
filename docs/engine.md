@@ -531,6 +531,18 @@ Built so far:
   back (`xms_freed`, a hook in xms.c, clears them). DOSBox serves the reads
   at host speed. The walk test reads 133 assets (3.3 MB) over its rooms;
   its screens are the old build's but for animation phase.
+  `dat_read` takes a file offset, so it has to find the asset the offset is
+  in. Since 2026-12-31 it looks first in the two directory records
+  `dat_asset` read last, each known by its number: a caller asks where an
+  asset is and then for its bytes, a row or a part at a time, so the asset
+  is nearly always one of the two, and a record asked for again costs no XMS
+  move. Only a read in neither searches the directory in XMS (eleven moves
+  and a record), which every read did before: 2,749 cycles a read of a comm
+  face's row in DOSBox, 272 now. An empty flight's picture in the
+  Schroedinger's cockpit went from 9.47 ms a frame to 7.47 at the page's
+  50,000 cycles a ms (the panel's and the layers' sprites are two reads
+  each), a comm's start from 6.9 ms to 3.6. More records than two measured
+  no faster (four, eight).
 - **Changing base:** loading a save from another base unloads the archive
   (`dat_close`: its XMS level, tables and fonts), loads the other, and
   calls `baseChanged`. `tests/base.txt` checks it with a copy of the
@@ -951,6 +963,27 @@ damage-rectangle bookkeeping: a band is whole rows, restored and flipped
 by XMS moves that cost the emulated CPU a few instructions. On a real
 486 those moves would be the bottleneck (some 250 KB a frame through the
 bus); in DOSBox the sprites are.
+
+**What the instruments cost, and why they do not take turns** (2026-12-31).
+The PlayStation port redraws one of the radar and the two VDUs a picture,
+because all three in one cost it 15-35 ms. Here the test build's `cockpit:
+cycles a frame` line at a flight's end (`rv_tsc`; `EXE=RVT.EXE CYCLES=50000
+tests/run.sh SCRIPT /ship N /fly 0`) says what each part of the cockpit
+costs. In an empty flight at the page's 50,000 cycles a ms, with no damage,
+the Schroedinger's picture is 7.3 ms a frame (the Gawain's 5.9, the
+Lancelot's 7.5): the radar 0.17 ms, the left VDU 1.4, the right 0.37, so
+the three together under 2 ms, 6% of a 33 ms frame, and 2.3 ms with a comm's
+face on one. The rest is the panel's sprites (2.0 ms), the world (0.6), the
+throttle and the stick (0.7). And they could not take turns as they are
+drawn: a band is whole rows, drawn back to front, and the radar and the
+VDUs share their rows in six cockpits of eight (the Lancelot's: rows 235-322
+and 235-324), while the Schroedinger's VDUs lie in the opening's rows, which
+every frame redraws; marking one of them redraws the others on its rows.
+What can be had by marking alone is the rows under the opening every other
+frame, all their instruments with them (15 a second: the comm's grain and
+static too): tried, it took 1.6 ms off the Schroedinger's frame on average
+(7.30 to 5.72), 0.7 off the Gawain's, 1.6 off the Lancelot's, and nothing
+off the dearest frame. Not done.
 
 ### The panel: every control does something
 
@@ -2095,10 +2128,16 @@ dark (a blink is a flicker), the bright point aside (a glance).
 scan line.
 
 **The engine** (`src/comms.c`). `comms_say(voice, vdu, text)` (text NULL:
-the voice's own line) puts the picture together once in XMS as the VDU
-shows it (112 x 80, each kept row twice, the second through the darker
-ramp); a blink, a glance or a mouth shape rebuilds only the rows its
-patches cover. Each frame `comms_draw` moves the visible rows to the screen
+the voice's own line) starts the comm: it is on at once (`comms_on`, its
+clock, its end: what the flight's logic waits on), and its picture is put
+together in XMS as the VDU shows it (112 x 80, each kept row twice, the
+second through the darker ramp) from the top, down to the callsign at the
+start and eight kept rows a frame after (`comms_tick`; since 2026-12-31:
+all forty at once were the dearest thing a frame did), the link's ground
+on the VDU below what there is yet: the face comes down the screen in five
+frames. A comm said meanwhile takes its place, as a comm always cut off
+the one before. A blink, a glance or a mouth shape rebuilds only the rows
+its patches cover. Each frame `comms_draw` moves the visible rows to the screen
 (an XMS move a row), stencils the callsign at the VDU's own resolution in
 a 4 x 6 pixel font (at the link's it could not be read; ink light on a dark
 shell, dark on a light one, a shadow), lights the regulator while a mouth
@@ -2147,6 +2186,21 @@ An alien's speech step is 1.6 ms, its eyes' 0.8 ms; the aliens' art is 18
 KB for six. Nearly all of it is XMS calls: a row rebuilt is four reads and
 a write, a row drawn one move. The picture held in conventional memory
 (9 KB) would make the draw a `rep movsd` a row, about 0.1 ms.
+
+Measured again on 2026-12-31 in the emulator's cycles (the test build's
+`comms: cycles:` lines, `rv_tsc`; the mask, DOSBox at the page's 50,000
+cycles a ms; `EXE=RVT.EXE tests/run.sh SCRIPT /commdemo /fly 0`, `/commdemo`
+not the last switch), a pilot's comm start was 347,518 cycles, 6.9 ms in one
+frame, and it was not the XMS moves (a move is a hundred or two cycles in
+DOSBox): 174,684 were the parts' reads, each a search of the directory
+(`dat_read`, above), 98,693 the rows' entries (every pixel's index
+multiplied, its far fields read again), 44,555 the parts' pixels, 19,075 the
+records and the loop, the rows' writes a few thousand. With the reads found without a
+search the start is 177,868 cycles; with the two loops on pointers 135,310
+(2.7 ms); and put together a few rows a frame, the frame a comm starts in
+costs 21,770 cycles (0.44 ms; an alien's 5,535) and each of the four or
+five after it 28,248 (0.56 ms). A blink's step went from 2.58 ms to 0.92,
+an alien's speech step from 2.53 to 1.14.
 
 ### The VDU pages: the target, the weapons, the damage, the nav and comm menus
 

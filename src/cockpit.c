@@ -44,6 +44,18 @@ static uint16_t g_crack_rand = 0x2545;  /* (the cracks' own random stream, never
 static int g_cockpit_index = -1;
 static unsigned char __far g_last_page;   /* the survival display's page last drawn */
 
+#ifdef RV_TESTS                         /* what the cockpit's parts cost, in the emulator's cycles (rv_tsc; the log
+                                           at the flight's end: cockpit_cycles_log) */
+#include "twins.h"
+enum { CY_BASE, CY_WORLD, CY_STRUTS, CY_SURVIVAL, CY_RADAR, CY_MFD0, CY_MFD1, CY_PANEL, CY_REST, CY_PARTS };
+static unsigned long __far g_cyc[CY_PARTS], __far g_cyc_frames, __far g_cyc_rows, __far g_cyc_t;
+#define CY_FROM() (g_cyc_t = rv_tsc())
+#define CY_TO(part) (g_cyc[part] += rv_tsc() - g_cyc_t, g_cyc_t = rv_tsc())
+#else
+#define CY_FROM() ((void)0)
+#define CY_TO(part) ((void)0)
+#endif
+
 #define STICK_DX 4
 #define STICK_DY 3
 
@@ -298,6 +310,9 @@ void cockpit_dirty(const CockpitState *st)
     int i;
     if (!c)
         return;
+#ifdef RV_TESTS
+    g_cyc_frames++;
+#endif
     vid_dirty(c->open_y0, c->open_y1);
     vid_dirty(c->radar_y - c->radar_r, c->radar_y + c->radar_r + 1);
     panel_dirty(st);
@@ -519,14 +534,20 @@ void cockpit_draw(int y0, int y1, const CockpitState *st, void (*world)(int y0, 
             world(y0, y1);
         return;
     }
+#ifdef RV_TESTS
+    g_cyc_rows += y1 - y0;
+#endif
+    CY_FROM();
     if (g_shield_y && y0 < g_shield_y) {
         gfx_fill(0, y0, SCR_W, (y1 < g_shield_y ? y1 : g_shield_y) - y0, UI_BLACK, y0, y1);
         if (y1 > g_shield_y)
             gfx_image(c->base, 0, 0, g_shield_y, y1);
     } else
         gfx_image(c->base, 0, 0, y0, y1);
+    CY_TO(CY_BASE);
     if (world && y1 > c->open_y0 && y0 < c->open_y1)
         world(y0, y1);
+    CY_TO(CY_WORLD);
     if (g_shield_y) {
         glass_edges(y0, y1);
         if (y1 <= g_shield_y)           /* (nothing of the frame up here) */
@@ -536,12 +557,18 @@ void cockpit_draw(int y0, int y1, const CockpitState *st, void (*world)(int y0, 
     }
     if (c->struts != 0xFFFF)
         gfx_sprite(c->struts, 0, 0, y0, y1);
+    CY_TO(CY_STRUTS);
     survival(&c->survival, st, y0, y1);
     speed_fuel(c, st, y0, y1);
+    CY_TO(CY_SURVIVAL);
     radar(c, st, y0, y1);
+    CY_TO(CY_RADAR);
     mfd(&c->mfd[0], 0, st, y0, y1);
+    CY_TO(CY_MFD0);
     mfd(&c->mfd[1], 1, st, y0, y1);
+    CY_TO(CY_MFD1);
     panel_draw(st, y0, y1);             /* (the lamps, the dials, the readouts: panel.c) */
+    CY_TO(CY_PANEL);
     damage_layers(c, st, 0, 0, 0, y0, y1);
     for (i = 0; i < g_ncrack; i++)      /* (the glass's cracks: cracks_update) */
         gfx_sprite(g_crack[i].sprite, g_crack[i].dx, g_crack[i].dy, y0, y1);
@@ -555,4 +582,22 @@ void cockpit_draw(int y0, int y1, const CockpitState *st, void (*world)(int y0, 
         gfx_sprite(c->joystick.sprite, sdx, sdy, y0, y1);
         damage_layers(c, st, 2, sdx, sdy, y0, y1);
     }
+    CY_TO(CY_REST);
 }
+
+#ifdef RV_TESTS
+void cockpit_cycles_log(void)
+{
+    static const char __far s_cyc[] = "cockpit: cycles a frame (%lu frames, %lu rows a frame): the base %lu, the world "
+                                      "%lu, the struts %lu, survival speed and fuel %lu, the radar %lu, the left VDU "
+                                      "%lu, the right %lu, the panel %lu, the layers throttle and stick %lu";
+    unsigned long f = g_cyc_frames ? g_cyc_frames : 1;
+    int i;
+    rv_logf(s_cyc, g_cyc_frames, g_cyc_rows / f, g_cyc[CY_BASE] / f, g_cyc[CY_WORLD] / f, g_cyc[CY_STRUTS] / f,
+            g_cyc[CY_SURVIVAL] / f, g_cyc[CY_RADAR] / f, g_cyc[CY_MFD0] / f, g_cyc[CY_MFD1] / f, g_cyc[CY_PANEL] / f,
+            g_cyc[CY_REST] / f);
+    for (i = 0; i < CY_PARTS; i++)
+        g_cyc[i] = 0;
+    g_cyc_frames = g_cyc_rows = 0;
+}
+#endif

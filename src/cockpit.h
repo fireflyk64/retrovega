@@ -40,6 +40,9 @@ void cockpit_windshield(int bottom);
 void cockpit_dirty(const CockpitState *st);               /* marks what must be redrawn for this state */
 void cockpit_draw(int y0, int y1, const CockpitState *st, void (*world)(int y0, int y1));
 
+#ifdef RV_TESTS
+void cockpit_cycles_log(void);          /* the test build: what its parts cost a frame, in cycles, into the log */
+#endif
 int cockpit_layer_box(int bit, int *x, int *y, int *w, int *h);   /* where that damage overlay is in this cockpit: 0 it paints none */
 
 #endif

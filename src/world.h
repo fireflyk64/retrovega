@@ -11,6 +11,25 @@
 #include "rvhooks.h"
 #include "rvdata.h"
 
+/* A 16- or 32-bit value in one of the mission's and the ships' tables, whose records are packed as the old game's
+ * were (a nav point's is 77 bytes, its ships' words at +0x39; a mission ship's places are at +22 of 42; a gun's
+ * record is 5 bytes after a count): at any address, odd ones too.  The PC reads a word anywhere.  A MIPS stops at one
+ * that is not a multiple of its size: the PlayStation port caught every such read in its fault handler, 500 a
+ * second in a fight, and an emulator that neither faults nor reads across (PCSX-ReARMed: the browser's, a
+ * handheld's) read the wrong bytes, so a mission had no ships and a gun was another.  Read and written through
+ * these types, the compiler takes such a value a byte at a time wherever the machine needs it */
+#if defined(__GNUC__) && !defined(__WATCOMC__)
+typedef uint16_t rv_u16_any __attribute__((aligned(1), may_alias));
+typedef int16_t rv_i16_any __attribute__((aligned(1), may_alias));
+typedef uint32_t rv_u32_any __attribute__((aligned(1), may_alias));
+typedef int32_t rv_i32_any __attribute__((aligned(1), may_alias));
+#else
+typedef uint16_t rv_u16_any;
+typedef int16_t rv_i16_any;
+typedef uint32_t rv_u32_any;
+typedef int32_t rv_i32_any;
+#endif
+
 /* EntityType (maybeEntityType; spec 4.3): the layer compares them with < and >=, so the order matters */
 enum { ET_NONE = 0, ET_OFFSCENE = 1 /* a ship left behind: held, not in the world until the player is back (logic.c) */, ET_NAV = 2, ET_NAVICON = 3, ET_DUST = 4, ET_EXPLOSION = 5, ET_SPARKLE = 6, ET_ENGINE = 7,
        ET_BOLT = 8, ET_ASTEROID = 9, ET_MINE = 10, ET_MISSILE = 11, ET_SHIP = 12, ET_CAPSHIP = 13 };
@@ -43,11 +62,11 @@ typedef char rv_sar_check[(INT32_C(-1) >> 1) == -1 ? 1 : -1];   /* >> on a negat
  * (SHELTON2's), past an int16.  A nav point's record (navPointTable) has its place at +2, +6, +10 and its reach at
  * +14 (km: within it the point is reached, and the autopilot stops at it; missions.txt reach=, the old record's); a
  * mission ship's (missionShipTable) its place off its nav point at +22, +26, +30.  k 0..2: x, y, z */
-#define NAV_REC_KM(rec, k) (*(int32_t *)((uint8_t *)(rec) + 2 + 4 * (k)))
-#define NAV_REC_REACH(rec) (*(uint16_t *)((uint8_t *)(rec) + 14))
+#define NAV_REC_KM(rec, k) (*(rv_i32_any *)((uint8_t *)(rec) + 2 + 4 * (k)))
+#define NAV_REC_REACH(rec) (*(rv_u16_any *)((uint8_t *)(rec) + 14))
 #define NAV_REC_SW(rec, k) (((uint8_t *)(rec))[16 + (k)])   /* what entering it switches, k 0..3: 0x80 | nav on, nav off,
                                                                 0xFF none (RvNav.sw, the old game's +45..+52) */
-#define MSHIP_REC_KM(rec, k) (*(int32_t *)((uint8_t *)(rec) + 22 + 4 * (k)))
+#define MSHIP_REC_KM(rec, k) (*(rv_i32_any *)((uint8_t *)(rec) + 22 + 4 * (k)))
 #define ONE_SHIFT 8                     /* ONE as a shift */
 #define ONE (1 << ONE_SHIFT)            /* 1.0 in an orientation vector */
 #define FIX_MUL(a, d) (((int32_t)(a) * (d)) >> ONE_SHIFT) /* a times d, one of them in ONEs (an orientation
@@ -134,7 +153,7 @@ typedef char rv_turn_step_check[((TURN * (INT32_C(1) << TURN_FRAC_SHIFT) + TURN_
 /* a slot's gun table (spec 4.5): its count, and gun record g's weapon type, mount and state */
 #define GUN_COUNT(s) (gunTable[(s) * gunTable_SIZE])
 #define GUN_REC(s, g) (gunTable + (s) * gunTable_SIZE + 1 + (g) * 5)
-#define GUN_TYPE(s, g) (*(uint16_t *)GUN_REC(s, g))
+#define GUN_TYPE(s, g) (*(rv_u16_any *)GUN_REC(s, g))
 #define GUN_MOUNT_X(s, g) (((int8_t *)GUN_REC(s, g))[2])   /* across, 1/32 of the half box (collide_half) */
 #define GUN_MOUNT_Y(s, g) (((int8_t *)GUN_REC(s, g))[3])   /* up, the same */
 #define GUN_STATE(s, g) (GUN_REC(s, g)[4])   /* bit 7 destroyed; a gun's cooldown steps, a launcher's rounds */

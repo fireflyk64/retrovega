@@ -4212,6 +4212,9 @@ static void flight_over(unsigned short status)
 #else
     RV_LOG("flight: over with status %u after %u frames", status, frameCounter);
 #endif
+#ifdef RV_TESTS
+    cockpit_cycles_log();
+#endif
     {
         unsigned long f = frameCounter, frame = (clock240() - g_t0) - g_t_wait;
         static const char __far s_ms[] = "flight: ms a frame: the plan %lu.%02lu; the picture %lu.%02lu (ships drawn "
