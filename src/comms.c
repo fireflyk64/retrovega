@@ -15,6 +15,8 @@
 #define TAIL_TICKS 240                  /* the face stays a second after the line */
 #define CUT_TICKS 96                    /* a comm cut off: the static's burst, 0.4 s (comms_cut) */
 #define LINE 80
+#define ROWS_A_FRAME 8                  /* a starting comm's picture is put together this many kept rows a frame (comms_tick):
+                                           all 40 at once were the dearest thing a frame did (the PlayStation's 30 ms) */
 
 /* the 4 x 6 font the callsign is stencilled in (tools/comms.py's): a glyph's width (3, 4 or 5), then its six rows,
  * each row's pixels in its low bits, the leftmost the highest */
@@ -46,6 +48,8 @@ static unsigned char __far g_part[COMMS_W];       /* (an asset's row) */
 static unsigned char __far g_out[2][COMMS_W];     /* a kept row as drawn: its two rows */
 static struct {
     int vdu, on, cut, nsteps, cols, sx;
+    int built;                          /* the kept rows put together so far, from the top (ROWS: the whole face); the
+                                           VDU shows the link's ground below them */
     RvCommVoice v;                      /* who speaks */
     int eyes;                           /* shown: 0 open, 1 half, 2 shut, 3 left, 4 right */
     int mouth;                          /* shown: 0 at rest, else its mouth patch (1 .. v.nmouth) */
@@ -219,6 +223,8 @@ static void show(int eyes, int mouth)
     }
     g_c.eyes = eyes;
     g_c.mouth = mouth;
+    if (r1 > g_c.built)                 /* (a row not put together yet takes them as they are when its turn comes) */
+        r1 = g_c.built;
     if (r0 < r1)
         rows(r0, r1);
 }
@@ -257,8 +263,14 @@ int comms_say(int voice, int vdu, const char __far *text)
         for (g_c.callsign_w = -1, c = g_c.v.callsign; c < g_c.v.callsign + sizeof g_c.v.callsign && *c; c++)
             if (*c >= 'A' && *c <= 'Z')
                 g_c.callsign_w += g_glyph[*c - 'A'][0] + 1;
-    rows(0, ROWS);
-    /* the ground (the picture's corner) and the callsign's ink: light on a dark shell, dark on a light one */
+    /* the comm is on from now, as it always was (its clock, its end, comms_on: what the flight's logic waits on is not
+     * the picture's), but its face comes down the VDU ROWS_A_FRAME kept rows a frame (comms_tick).  Now only the rows
+     * the next lines read: the first, for the ground (the picture's corner), and down to the callsign's, for its ink:
+     * light on a dark shell, dark on a light one */
+    g_c.built = 1;
+    if (g_c.callsign_w > 0 && (g_c.built = g_c.v.cy / 2 + 2) > ROWS)
+        g_c.built = ROWS;
+    rows(0, g_c.built);
     xms_get(g_pic, 0, g_out, 2UL * COMMS_W);
     g_c.bg[0] = g_out[0][0];
     g_c.bg[1] = g_out[1][0];
@@ -342,6 +354,11 @@ void comms_tick(void)
     }
     if (g_c.cut)                        /* (static: no face to move) */
         return;
+    if (g_c.built < ROWS) {             /* the picture's next rows (with the eyes and the mouth as they are now) */
+        int to = g_c.built + ROWS_A_FRAME < ROWS ? g_c.built + ROWS_A_FRAME : ROWS;
+        rows(g_c.built, to);
+        g_c.built = to;
+    }
     /* the eyes: open; now and then a blink (half, shut, half) or a glance aside, half a second */
     if (g_c.look) {
         unsigned long k = now - g_c.eyes_at;
@@ -460,7 +477,7 @@ int comms_draw(int vdu, const RvRect __far *r, int y0, int y1)
     for (y = y0; y < y1; y++) {
         unsigned char __far *d = vid_row(y);
         int sy = y - py, bg = g_c.bg[(y - py) & 1], k;
-        if (sy < 0 || sy >= COMMS_H) {
+        if (sy < 0 || sy >= 2 * g_c.built) {   /* (off the picture, or below what a starting comm has of it yet) */
             _fmemset(d + r->x, bg, r->w);
         } else {
             if (px + sx0 > r->x)
@@ -512,6 +529,14 @@ static void op_say(unsigned long i)
     comms_say(g_bench_voice, 0, s_copy);
 }
 
+/* a start and the frames after it, until the picture is whole */
+static void op_whole(unsigned long i)
+{
+    op_say(i);
+    while (g_c.built < ROWS)
+        comms_tick();
+}
+
 static void op_eyes(unsigned long i)
 {
     show((int)(i & 1) * 2, g_c.mouth);  /* (shut, open) */
@@ -526,19 +551,22 @@ static void op_mouth(unsigned long i)
  * with parts left out (what each part is of it), a directory record, a read of a row's bytes */
 static void bench_cycles(int v)
 {
-    static const char __far s_cyc[] = "comms: cycles: voice %d: a start %lu; its %d rows %lu: without the parts' pixels "
-                                      "%lu, without their reads %lu, without the rows' entries %lu, without the rows' "
-                                      "writes %lu, with none of them %lu";
+    static const char __far s_cyc[] = "comms: cycles: voice %d: a start %lu, the frame after it %lu; its %d rows %lu: "
+                                      "without the parts' pixels %lu, without their reads %lu, without the rows' "
+                                      "entries %lu, without the rows' writes %lu, with none of them %lu";
     static const char __far s_dat[] = "comms: cycles: dat_asset %lu a call (two records by turns), %lu (four by turns); "
                                       "dat_read of a row %lu a call (one asset), %lu (two by turns)";
     static const unsigned char __far skip[6] = { 0, 2, 1, 4, 8, 15 };
-    unsigned long c[6], t, start, rec2, rec4, rd1, rd2;
+    unsigned long c[6], t, start, step, rec2, rec4, rd1, rd2;
     RvAsset a, b;
     int k, i;
-    comms_say(v, 0, s_copy);            /* (its art in XMS: the first read is the file's) */
+    op_whole(0);                        /* (its art in XMS: the first read is the file's) */
     t = rv_tsc();
     comms_say(v, 0, s_copy);
     start = rv_tsc() - t;
+    t = rv_tsc();
+    comms_tick();                       /* (the next ROWS_A_FRAME rows) */
+    step = rv_tsc() - t;
     for (k = 0; k < 6; k++) {
         g_bench_skip = skip[k];
         t = rv_tsc();
@@ -547,7 +575,8 @@ static void bench_cycles(int v)
     }
     g_bench_skip = 0;
     rows(0, ROWS);
-    rv_logf(s_cyc, v, start, ROWS, c[0], c[1], c[2], c[3], c[4], c[5]);
+    g_c.built = ROWS;
+    rv_logf(s_cyc, v, start, step, ROWS, c[0], c[1], c[2], c[3], c[4], c[5]);
     t = rv_tsc();
     for (i = 0; i < 64; i++)
         (void)dat_asset(g_c.v.base + (i & 1) * (g_c.v.win - g_c.v.base));
@@ -576,8 +605,9 @@ static void bench_cycles(int v)
 
 void comms_bench(void)
 {
-    static const char __far s_cost[] = "comms: cost: voice %d (%Fs, %d mouths): a start %lu us, a blink's step %lu "
-                                       "us, a mouth's %lu us (a third of the frames, speaking)";
+    static const char __far s_cost[] = "comms: cost: voice %d (%Fs, %d mouths): a start %lu us, the picture whole "
+                                       "%lu us (%d rows a frame), a blink's step %lu us, a mouth's %lu us (a third of "
+                                       "the frames, speaking)";
     static const char __far s_none[] = "comms: cost: no comm art";
     static const char __far s_alien[] = "an alien";
     int k, v;
@@ -586,16 +616,17 @@ void comms_bench(void)
         return;
     }
     for (k = 0; k < 2; k++) {           /* the first pilot, and the first alien */
-        unsigned long eyes, mouth = 0, start;
+        unsigned long eyes, mouth = 0, start, whole;
         if ((v = k ? comms_voice_for(1, -1) : 0) < 0)
             continue;
         g_bench_voice = v;
         start = 250000UL / per_quarter(op_say);
+        whole = 250000UL / per_quarter(op_whole);   /* (and the blink's and the mouth's have their rows to change) */
         eyes = 250000UL / per_quarter(op_eyes);
         if (g_c.v.nmouth)
             mouth = 250000UL / per_quarter(op_mouth);
         rv_logf(s_cost, v, g_c.v.callsign[0] ? (const char __far *)g_c.v.callsign : s_alien, g_c.v.nmouth, start,
-                eyes, mouth);
+                whole, ROWS_A_FRAME, eyes, mouth);
         bench_cycles(v);
     }
     /* then the draw, in the next 8 frames (it needs the frame's rows): the first pilot on the left VDU */

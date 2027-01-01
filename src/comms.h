@@ -9,10 +9,15 @@
  * (what differs from pilot to pilot) and patches after that (eyes half, shut, left, right; then its mouths), each
  * patch only the pixels that change.
  *
- * The picture is put together once when a comm starts, in the flight palette's entries with the scan lines in
- * (each odd row through a darker ramp), and patched when the eyes or the mouth change; a frame copies its rows to
- * the VDU (an XMS move a row) and sprinkles a few grains (a shade up or down).  Centred on the VDU: cropped where
- * it is smaller, the link's background round it where it is bigger. */
+ * The picture is put together when a comm starts, in the flight palette's entries with the scan lines in (each
+ * odd row through a darker ramp), and patched when the eyes or the mouth change; a frame copies its rows to the
+ * VDU (an XMS move a row) and sprinkles a few grains (a shade up or down).  Centred on the VDU: cropped where it
+ * is smaller, the link's background round it where it is bigger.
+ *
+ * The comm is on from comms_say (comms_on, its clock and its end: what the flight's logic waits on, the same on
+ * every machine of a shared flight); its picture comes down the VDU eight kept rows a frame (comms_tick), the
+ * link's ground below what there is of it yet: whole in five frames.  A comm said while another's picture is
+ * still coming takes its place, as a comm always cut off the one before. */
 #ifndef RV_COMMS_H
 #define RV_COMMS_H
 
@@ -35,7 +40,7 @@ int comms_say(int voice, int vdu, const char __far *text);
 int comms_on(int vdu);                  /* a comm shows on this VDU now */
 const char __far *comms_text(void);     /* what it is saying (flight.c shows it under the face) */
 int comms_side(void);                   /* who talks now: their side (0 Terran, 1 Aera, 2 Rlaan), -1 no one */
-void comms_tick(void);                  /* once a frame: the mouth, the blinks, the end */
+void comms_tick(void);                  /* once a frame: a starting picture's next rows, the mouth, the blinks, the end */
 void comms_stop(void);                  /* the comm off now */
 int comms_cut(void);                    /* the comm cut off: its words and face gone, a burst of static on its VDU (an
                                            enemy's, an enemy ship destroyed: flight.c); 0 none on, or cut already */
