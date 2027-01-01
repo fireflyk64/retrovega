@@ -150,16 +150,25 @@ static void over(unsigned asset, int r)
     dat_read(a->at + (unsigned long)(r - a->y) * a->w, g_part, n);
     if (BENCH_SKIP(2))
         return;
-    for (x = 0; x < n; x++)
-        if (g_part[x] < LEVELS)
-            g_kept[a->x + x] = g_part[x];
+    {                                   /* (by pointers: an index into far arrays a pixel, through the record's far
+                                           fields, was 1,100 cycles a row of the 8,600 a pilot's row took) */
+        const unsigned char __far *p = g_part;
+        unsigned char __far *d = g_kept + a->x;
+        for (x = n; x > 0; x--, p++, d++)
+            if (*p < LEVELS)
+                *d = *p;
+    }
 }
 
 /* kept rows r0 .. r1-1 put together again (the base, the window, the eyes' patch, the mouth's) and written as
  * drawn */
 static void rows(int r0, int r1)
 {
+    unsigned char ramp[2 * LEVELS];     /* (near, and the comm's sizes in registers: the rows' entries were 2,500 cycles
+                                           a row with every pixel's index multiplied and its far fields read again) */
+    const int cols = g_c.cols, sx = g_c.sx;
     int r, x, k;
+    _fmemcpy(ramp, g_ramp, sizeof ramp);
     for (r = r0; r < r1; r++) {
         over(g_c.v.base, r);
         over(g_c.v.win, r);
@@ -167,12 +176,17 @@ static void rows(int r0, int r1)
             over(g_c.v.win + g_c.eyes, r);
         if (g_c.mouth)
             over(g_c.v.win + PATCHES + g_c.mouth, r);
-        for (x = 0; x < g_c.cols && !BENCH_SKIP(4); x++)
-            for (k = 0; k < g_c.sx; k++) {
-                unsigned char s = g_kept[x] & (LEVELS - 1);
-                g_out[0][x * g_c.sx + k] = g_ramp[s];
-                g_out[1][x * g_c.sx + k] = g_ramp[LEVELS + s];
+        if (!BENCH_SKIP(4)) {
+            const unsigned char __far *s = g_kept;
+            unsigned char __far *o0 = g_out[0], __far *o1 = g_out[1];
+            for (x = cols; x > 0; x--, s++) {
+                const unsigned char e0 = ramp[*s & (LEVELS - 1)], e1 = ramp[LEVELS + (*s & (LEVELS - 1))];
+                for (k = sx; k > 0; k--) {
+                    *o0++ = e0;
+                    *o1++ = e1;
+                }
             }
+        }
         if (!BENCH_SKIP(8))
             xms_put(g_pic, (unsigned long)(2 * r) * COMMS_W, g_out, 2UL * COMMS_W);
     }
