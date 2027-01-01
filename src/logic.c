@@ -181,7 +181,7 @@ static struct {
 #define NAVS 16                         /* navPointTable's records: nav n is record n (nav 0 the launch, the origin) */
 #define NAV_REC(n) (navPointTable + navPointTable_SIZE * (n))
 #define NAV_AT(n, k) NAV_REC_KM(NAV_REC(n), k)                     /* its place, k 0..2: x, y, z in km (32 bits) */
-#define NAV_SHIPS(n) ((const uint16_t *)(NAV_REC(n) + 0x39))         /* its ten mission ships, 0xFFFF ends them */
+#define NAV_SHIPS(n) ((const rv_u16_any *)(NAV_REC(n) + 0x39))         /* its ten mission ships, 0xFFFF ends them */
 #define MSHIP(r) (missionShipTable + missionShipTable_SIZE * ((r) & 63))
 #define MSHIP_SIDE(r) (*(const uint16_t *)(MSHIP(r) + 2))
 #define MSHIP_NAV(r) (*(const uint16_t *)(MSHIP(r) + 8))
@@ -517,7 +517,7 @@ int16_t logic_taunt(int16_t s)
 /* the mission's rule, a patrol's: every nav point reached and every enemy of the mission's killed */
 static int16_t mission_done(void)
 {
-    const uint16_t *at;
+    const rv_u16_any *at;
     int16_t n, j;
     for (j = 0; j < 64; j++)            /* (an escort target of the player's side killed: lost, whatever else was done; an
                                            enemy that ran, role=flee, got away: lost too) */
@@ -762,7 +762,7 @@ static void wingman_behind(void)
 void logic_start(const RvMission __far *m)
 {
     /* Clear the accumulation of fractional turn progress */
-    const uint16_t *at = NAV_SHIPS(0);
+    const rv_u16_any *at = NAV_SHIPS(0);
     int16_t j;
     g_nfields = 0;
     if (m)
@@ -4692,7 +4692,7 @@ static int16_t wave_may_come(int16_t n)
 {
     static const char __far s_off[] = "logic: the last enemy ran: the wave at nav %d called off";
     static const char __far s_held[] = "logic: the wave at nav %d waits for the enemies out to be gone";
-    const uint16_t *at = NAV_SHIPS(n);
+    const rv_u16_any *at = NAV_SHIPS(n);
     int16_t j, enemies = 0, stays = 0;
     if (n == 0 || !NAV_HIDDEN(n))
         return 1;
@@ -4736,7 +4736,7 @@ static int16_t mship_brought(uint16_t rec);
 
 int16_t logic_goal(uint8_t kind, uint8_t a, uint8_t nav, uint8_t nth)
 {
-    const uint16_t *at;
+    const rv_u16_any *at;
     int16_t j, n = 0;
     if (nav >= NAVS || !nav_defined(nav))
         return 0;
@@ -5160,7 +5160,7 @@ static int32_t line_enters(const int32_t d[3], int32_t len, int32_t cx, int32_t 
 /* a nav point with someone still to come at it */
 static int16_t nav_has_ships(int16_t n)
 {
-    const uint16_t *at = NAV_SHIPS(n);
+    const rv_u16_any *at = NAV_SHIPS(n);
     int16_t j;
     for (j = 0; j < 10 && at[j] != 0xFFFF; j++)
         if (!g_killed[at[j] & 63] && !g_away[at[j] & 63])
@@ -6027,7 +6027,7 @@ void __far __cdecl enterNavPoint_impl(uint16_t nav)
 {
     static const char __far s_nav[] = "logic: nav %u reached: %d ships came";
     static uint8_t __far came[NUM_SHIP_SLOTS];
-    const uint16_t *at;
+    const rv_u16_any *at;
     int16_t j, n = 0, k;
     if (nav >= NAVS)
         return;

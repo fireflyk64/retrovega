@@ -374,11 +374,11 @@ static void field_slot(int i, int on)
     gPositionVector[s].z = f->z;
     gMaybeShipRadius[s] = (unsigned short)(f->r_km > 65535L ? 65535U : (unsigned)f->r_km);
     /* the record the layer reads: type, position, radius (km), density */
-    *(unsigned short *)(rec + 0) = f->type;
-    *(long *)(rec + 2) = f->x;
-    *(long *)(rec + 6) = f->y;
-    *(long *)(rec + 10) = f->z;
-    *(long *)(rec + 14) = f->r_km;
+    *(rv_u16_any *)(rec + 0) = f->type;
+    *(rv_i32_any *)(rec + 2) = f->x;
+    *(rv_i32_any *)(rec + 6) = f->y;
+    *(rv_i32_any *)(rec + 10) = f->z;
+    *(rv_i32_any *)(rec + 14) = f->r_km;
     rec[18] = (unsigned char)f->density;
     rec[19] = f->level;
 }
