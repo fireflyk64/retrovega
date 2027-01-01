@@ -27,8 +27,11 @@ static int g_fd = -1;
 static RvDatHeader g_hdr;
 static XmsBlock g_dir_blk;             /* the directory, RvAsset records, in resident XMS (49 KB of conventional memory
                                            before 2026-10-23); dat_asset reads one into a buffer of two */
-static RvAsset __far g_rec[2];
-static int g_recn;
+static RvAsset __far g_rec[2];          /* the two records read last (a caller may hold one across another's lookup) */
+static unsigned short __far g_rec_i[2]; /* whose each is, its number + 1 (0: none yet): asked for again a record costs
+                                           no move, and dat_read finds its offset's asset in them without a search.  Two
+                                           still: four and eight measured no faster (dat.c's commit, 2026-12-31) */
+static unsigned char __far g_rec_last;  /* the one given last: the other is the next to go */
 #define DIR_AT_OFF 32                  /* RvAsset.at: name 22, kind, flags, w, h, x, y */
 
 /* asset i's file offset, from the directory in XMS */
@@ -152,16 +155,24 @@ static int asset_at(unsigned long at)
     return at < a->at + a->size ? lo : -1;
 }
 
+/* A read's asset is one of the two whose records were asked for last, nearly always: a caller asks where an asset is
+ * (dat_asset), then for its bytes, a row or a part at a time.  Only a read that is in neither searches the directory
+ * (eleven moves in XMS and a record: 2,751 cycles a read in DOSBox, where one found here is 230), and then its record
+ * is one of the two for the reads after it */
 void dat_read(unsigned long at, void __far *dst, unsigned long n)
 {
-    int i = asset_at(at);
-    RvAsset a;
-    if (i >= 0)
-        a = *dat_asset(i);
-    if (i >= 0 && at + n <= a.at + a.size && bring_in(i, (const RvAsset __far *)&a, g_level))
-        xms_get(g_in[i].blk, g_in[i].off + (at - a.at), dst, n);
-    else
-        file_read(at, dst, n);          /* (outside an asset, or no room: straight from the file) */
+    int k = at - g_rec[0].at < g_rec[0].size ? 0 : at - g_rec[1].at < g_rec[1].size ? 1 : -1;
+    if (k < 0 && asset_at(at) >= 0)
+        k = g_rec_last;                 /* (asset_at's last lookup: the asset's own record) */
+    if (k >= 0) {
+        const RvAsset __far *a = &g_rec[k];
+        unsigned i = g_rec_i[k] - 1;
+        if (at + n <= a->at + a->size && bring_in(i, a, g_level)) {
+            xms_get(g_in[i].blk, g_in[i].off + (at - a->at), dst, n);
+            return;
+        }
+    }
+    file_read(at, dst, n);              /* (outside an asset, or no room: straight from the file) */
 }
 
 void dat_enter(int level)
@@ -244,6 +255,8 @@ void dat_close(void)
     if (g_in) MEM_GIVE(g_in);
     if (g_fd >= 0) rv_close(g_fd);
     g_fd = -1;
+    g_rec_i[0] = g_rec_i[1] = 0;        /* (another archive's records are not this one's: none held, */
+    g_rec[0].size = g_rec[1].size = 0;  /*  and no offset is in one) */
     g_dir_blk = 0;
     g_rooms = 0;
     g_people = 0;
@@ -265,10 +278,15 @@ const RvDatHeader __far *dat_header(void) { return &g_hdr; }
 
 const RvAsset __far *dat_asset(unsigned i)
 {
-    RvAsset __far *r = &g_rec[g_recn ^= 1];   /* (two: a caller may hold one across another's lookup) */
+    unsigned k = g_rec_i[0] == i + 1 ? 0 : g_rec_i[1] == i + 1 ? 1 : 2;
     RV_CHECK(i, g_hdr.nassets);
-    xms_get(g_dir_blk, (unsigned long)i * sizeof(RvAsset), r, sizeof *r);
-    return r;
+    if (k == 2) {                       /* (not one of the two: over the one not given last) */
+        k = g_rec_last ^ 1;
+        xms_get(g_dir_blk, (unsigned long)i * sizeof(RvAsset), &g_rec[k], sizeof g_rec[k]);
+        g_rec_i[k] = (unsigned short)(i + 1);
+    }
+    g_rec_last = (unsigned char)k;
+    return &g_rec[k];
 }
 
 const RvRoom __far *dat_room(unsigned i)

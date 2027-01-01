@@ -531,6 +531,18 @@ Built so far:
   back (`xms_freed`, a hook in xms.c, clears them). DOSBox serves the reads
   at host speed. The walk test reads 133 assets (3.3 MB) over its rooms;
   its screens are the old build's but for animation phase.
+  `dat_read` takes a file offset, so it has to find the asset the offset is
+  in. Since 2026-12-31 it looks first in the two directory records
+  `dat_asset` read last, each known by its number: a caller asks where an
+  asset is and then for its bytes, a row or a part at a time, so the asset
+  is nearly always one of the two, and a record asked for again costs no XMS
+  move. Only a read in neither searches the directory in XMS (eleven moves
+  and a record), which every read did before: 2,749 cycles a read of a comm
+  face's row in DOSBox, 272 now. An empty flight's picture in the
+  Schroedinger's cockpit went from 9.47 ms a frame to 7.47 at the page's
+  50,000 cycles a ms (the panel's and the layers' sprites are two reads
+  each), a comm's start from 6.9 ms to 3.6. More records than two measured
+  no faster (four, eight).
 - **Changing base:** loading a save from another base unloads the archive
   (`dat_close`: its XMS level, tables and fonts), loads the other, and
   calls `baseChanged`. `tests/base.txt` checks it with a copy of the
