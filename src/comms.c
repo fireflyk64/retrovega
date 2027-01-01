@@ -56,13 +56,20 @@ static struct {
     unsigned char ink, shadow, bg[2];
 } __far g_c;
 
-/* the bench's draws: frames left to time, the music ticks they took, the VDU rows they drew */
+#ifdef RV_TESTS
+/* the bench's draws: frames left to time, the music ticks they took, the VDU rows they drew (the test build's alone
+ * since 2026-12-31: in RV.EXE they were code never run, and its image has no bytes to spare) */
 #define BENCH_REPS 16
 static int __far g_bench_frames;
 static unsigned long __far g_bench_ticks, __far g_bench_rows;
 static int __far g_bench_h;
-#ifdef RV_TESTS
+#include "twins.h"                      /* (rv_tsc) */
 static int __far g_bench_voice;
+static int __far g_bench_skip;          /* the bench's parts left out: 1 a part's read and its pixels, 2 its pixels
+                                           only, 4 the row's entries, 8 the row's write */
+#define BENCH_SKIP(bit) (g_bench_skip & (bit))
+#else
+#define BENCH_SKIP(bit) 0
 #endif
 
 static unsigned rnd(void)
@@ -138,7 +145,11 @@ static void over(unsigned asset, int r)
     n = a->w;
     if (a->x + n > g_c.cols)
         n = g_c.cols - a->x;
+    if (BENCH_SKIP(1))
+        return;
     dat_read(a->at + (unsigned long)(r - a->y) * a->w, g_part, n);
+    if (BENCH_SKIP(2))
+        return;
     for (x = 0; x < n; x++)
         if (g_part[x] < LEVELS)
             g_kept[a->x + x] = g_part[x];
@@ -156,13 +167,14 @@ static void rows(int r0, int r1)
             over(g_c.v.win + g_c.eyes, r);
         if (g_c.mouth)
             over(g_c.v.win + PATCHES + g_c.mouth, r);
-        for (x = 0; x < g_c.cols; x++)
+        for (x = 0; x < g_c.cols && !BENCH_SKIP(4); x++)
             for (k = 0; k < g_c.sx; k++) {
                 unsigned char s = g_kept[x] & (LEVELS - 1);
                 g_out[0][x * g_c.sx + k] = g_ramp[s];
                 g_out[1][x * g_c.sx + k] = g_ramp[LEVELS + s];
             }
-        xms_put(g_pic, (unsigned long)(2 * r) * COMMS_W, g_out, 2UL * COMMS_W);
+        if (!BENCH_SKIP(8))
+            xms_put(g_pic, (unsigned long)(2 * r) * COMMS_W, g_out, 2UL * COMMS_W);
     }
 }
 
@@ -301,11 +313,13 @@ void comms_tick(void)
 {
     unsigned long now = clock240();
     int eyes = g_c.eyes, s;
+#ifdef RV_TESTS
     if (g_bench_frames > 0 && --g_bench_frames == 0 && g_bench_rows) {
         static const char __far s_draw[] = "comms: cost: a draw (%d rows) %lu us, from %lu rows in %lu ticks";
         rv_logf(s_draw, g_bench_h, g_bench_ticks * 1000000UL / 240 * g_bench_h / g_bench_rows, g_bench_rows,
                 g_bench_ticks);
     }
+#endif
     if (!g_c.on)
         return;
     if (now >= g_c.until) {
@@ -360,6 +374,7 @@ static void callsign_row(unsigned char __far *d, int sy, int px, int x0, int x1)
     }
 }
 
+#ifdef RV_TESTS
 static int draw(int vdu, const RvRect __far *r, int y0, int y1);
 
 int comms_draw(int vdu, const RvRect __far *r, int y0, int y1)
@@ -375,6 +390,7 @@ int comms_draw(int vdu, const RvRect __far *r, int y0, int y1)
     }
     return draw(vdu, r, y0, y1);
 }
+#endif
 
 /* the static of a comm cut off, over the whole VDU: every pixel a shade of the link's generator, two a draw of it (the
  * middle shades the most, black and white the least: the sum of two), every frame anew, fading to the link's black as
@@ -405,7 +421,11 @@ static void snow(const RvRect __far *r, int y0, int y1)
     }
 }
 
+#ifdef RV_TESTS
 static int draw(int vdu, const RvRect __far *r, int y0, int y1)
+#else
+int comms_draw(int vdu, const RvRect __far *r, int y0, int y1)
+#endif
 {
     int px, py, y, sx0, sx1, lit = 0;
     if (!g_c.on || vdu != g_c.vdu || !g_pic || !r->w)
@@ -488,6 +508,58 @@ static void op_mouth(unsigned long i)
     show(g_c.eyes, (int)(i % g_c.v.nmouth) + 1);
 }
 
+/* the same in the emulator's cycles (rv_tsc: 50,000 a ms at the page's speed): a start whole, the picture's 40 rows
+ * with parts left out (what each part is of it), a directory record, a read of a row's bytes */
+static void bench_cycles(int v)
+{
+    static const char __far s_cyc[] = "comms: cycles: voice %d: a start %lu; its %d rows %lu: without the parts' pixels "
+                                      "%lu, without their reads %lu, without the rows' entries %lu, without the rows' "
+                                      "writes %lu, with none of them %lu";
+    static const char __far s_dat[] = "comms: cycles: dat_asset %lu a call (two records by turns), %lu (four by turns); "
+                                      "dat_read of a row %lu a call (one asset), %lu (two by turns)";
+    static const unsigned char __far skip[6] = { 0, 2, 1, 4, 8, 15 };
+    unsigned long c[6], t, start, rec2, rec4, rd1, rd2;
+    RvAsset a, b;
+    int k, i;
+    comms_say(v, 0, s_copy);            /* (its art in XMS: the first read is the file's) */
+    t = rv_tsc();
+    comms_say(v, 0, s_copy);
+    start = rv_tsc() - t;
+    for (k = 0; k < 6; k++) {
+        g_bench_skip = skip[k];
+        t = rv_tsc();
+        rows(0, ROWS);
+        c[k] = rv_tsc() - t;
+    }
+    g_bench_skip = 0;
+    rows(0, ROWS);
+    rv_logf(s_cyc, v, start, ROWS, c[0], c[1], c[2], c[3], c[4], c[5]);
+    t = rv_tsc();
+    for (i = 0; i < 64; i++)
+        (void)dat_asset(g_c.v.base + (i & 1) * (g_c.v.win - g_c.v.base));
+    rec2 = (rv_tsc() - t) / 64;
+    t = rv_tsc();
+    for (i = 0; i < 64; i++)
+        (void)dat_asset(g_c.v.win + (i & 3));
+    rec4 = (rv_tsc() - t) / 64;
+    a = *dat_asset(g_c.v.base);
+    b = *dat_asset(g_c.v.win);
+    if (!b.h)                           /* (no window: the base twice) */
+        b = a;
+    t = rv_tsc();
+    for (i = 0; i < 64; i++)
+        dat_read(a.at + (unsigned long)(i % a.h) * a.w, g_part, a.w);
+    rd1 = (rv_tsc() - t) / 64;
+    t = rv_tsc();
+    for (i = 0; i < 64; i++)
+        if (i & 1)
+            dat_read(b.at + (unsigned long)(i % b.h) * b.w, g_part, b.w);
+        else
+            dat_read(a.at + (unsigned long)(i % a.h) * a.w, g_part, a.w);
+    rd2 = (rv_tsc() - t) / 64;
+    rv_logf(s_dat, rec2, rec4, rd1, rd2);
+}
+
 void comms_bench(void)
 {
     static const char __far s_cost[] = "comms: cost: voice %d (%Fs, %d mouths): a start %lu us, a blink's step %lu "
@@ -510,6 +582,7 @@ void comms_bench(void)
             mouth = 250000UL / per_quarter(op_mouth);
         rv_logf(s_cost, v, g_c.v.callsign[0] ? (const char __far *)g_c.v.callsign : s_alien, g_c.v.nmouth, start,
                 eyes, mouth);
+        bench_cycles(v);
     }
     /* then the draw, in the next 8 frames (it needs the frame's rows): the first pilot on the left VDU */
     comms_say(0, 0, s_copy);
